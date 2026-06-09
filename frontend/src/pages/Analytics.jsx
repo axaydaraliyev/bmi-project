@@ -7,17 +7,29 @@ export default function Analytics() {
   const [coverage, setCoverage] = useState(null);
   const [handover, setHandover] = useState(null);
   const [load, setLoad] = useState([]);
+  const [summary, setSummary] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
   useEffect(() => {
     const fetchData = async () => {
-      const [coverageRes, handoverRes, loadRes] = await Promise.all([
-        api.get("/analytics/coverage"),
-        api.get("/analytics/handover"),
-        api.get("/analytics/bts-load")
-      ]);
-      setCoverage(coverageRes.data);
-      setHandover(handoverRes.data);
-      setLoad(loadRes.data);
+      try {
+        setError("");
+        const [coverageRes, handoverRes, loadRes, summaryRes] = await Promise.all([
+          api.get("/analytics/coverage"),
+          api.get("/analytics/handover"),
+          api.get("/analytics/bts-load"),
+          api.get("/analytics/summary")
+        ]);
+        setCoverage(coverageRes.data);
+        setHandover(handoverRes.data);
+        setLoad(loadRes.data);
+        setSummary(summaryRes.data);
+      } catch (err) {
+        setError("Tahlil ma'lumotlarini yuklab bo'lmadi");
+      } finally {
+        setLoading(false);
+      }
     };
     fetchData();
   }, []);
@@ -29,10 +41,14 @@ export default function Analytics() {
         <p className="text-sm text-slate-400">Qamrov, signal yo'q zonalar, BTS yuklamasi va handover statistikasi</p>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-3">
+      {loading && <p className="rounded-lg border border-white/10 bg-panel px-4 py-3 text-sm text-slate-300">Tahlillar yuklanmoqda...</p>}
+      {error && <p className="rounded-lg border border-danger/40 bg-danger/15 px-4 py-3 text-sm text-red-100">{error}</p>}
+
+      <div className="grid gap-4 md:grid-cols-4">
         <Metric label="Qamrov" value={`${coverage?.coverage_percentage ?? 0}%`} />
         <Metric label="Zaif signal zonalari" value={`${coverage?.weak_zone_percentage ?? 0}%`} />
         <Metric label="Signal yo'q zonalar" value={`${coverage?.dead_zone_percentage ?? 0}%`} />
+        <Metric label="O'chirilgan BTS" value={summary?.inactive_bts ?? 0} />
       </div>
 
       <div className="grid gap-5 xl:grid-cols-2">

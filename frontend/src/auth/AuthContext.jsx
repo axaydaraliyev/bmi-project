@@ -1,43 +1,47 @@
-import { createContext, useContext, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
 
 import api from "../api/client";
+import { disconnectSocket } from "../api/socket";
 
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
-  const [token, setToken] = useState(localStorage.getItem("m39_token"));
+  const [token, setToken] = useState(() => localStorage.getItem("m39_token"));
   const [user, setUser] = useState(() => {
-    const raw = localStorage.getItem("m39_user");
-    return raw ? JSON.parse(raw) : null;
+    const storedUser = localStorage.getItem("m39_user");
+    return storedUser ? JSON.parse(storedUser) : null;
   });
 
   const login = async (username, password) => {
-    const { data } = await api.post("/auth/login", { username, password });
-    localStorage.setItem("m39_token", data.access_token);
-    localStorage.setItem("m39_user", JSON.stringify(data.user));
-    setToken(data.access_token);
-    setUser(data.user);
-    return data;
+    const response = await api.post("/auth/login", { username, password });
+    const { user, access_token } = response.data;
+    setToken(access_token);
+    setUser(user);
+    localStorage.setItem("m39_token", access_token);
+    localStorage.setItem("m39_user", JSON.stringify(user));
+    return response.data;
   };
 
   const register = async (payload) => {
-    const { data } = await api.post("/auth/register", payload);
-    localStorage.setItem("m39_token", data.access_token);
-    localStorage.setItem("m39_user", JSON.stringify(data.user));
-    setToken(data.access_token);
-    setUser(data.user);
-    return data;
+    const response = await api.post("/auth/register", payload);
+    const { user, access_token } = response.data;
+    setToken(access_token);
+    setUser(user);
+    localStorage.setItem("m39_token", access_token);
+    localStorage.setItem("m39_user", JSON.stringify(user));
+    return response.data;
   };
 
   const logout = () => {
-    localStorage.removeItem("m39_token");
-    localStorage.removeItem("m39_user");
     setToken(null);
     setUser(null);
+    localStorage.removeItem("m39_token");
+    localStorage.removeItem("m39_user");
+    disconnectSocket();
   };
 
   const value = useMemo(
-    () => ({ token, user, login, register, logout, isAuthenticated: Boolean(token) }),
+    () => ({ token, user, login, register, logout, isAuthenticated: !!token }),
     [token, user]
   );
 
@@ -47,4 +51,3 @@ export function AuthProvider({ children }) {
 export function useAuth() {
   return useContext(AuthContext);
 }
-

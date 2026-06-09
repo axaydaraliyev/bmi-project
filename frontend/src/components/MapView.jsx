@@ -1,8 +1,10 @@
 import L from "leaflet";
-import { useState } from "react";
+import "leaflet.heat";
+import { useEffect, useMemo, useState } from "react";
 import { Circle, MapContainer, Marker, Polyline, Popup, TileLayer, useMap } from "react-leaflet";
 
 import api from "../api/client";
+import { getSocket } from "../api/socket";
 
 const route = [
   [41.2995, 69.2401],
@@ -20,6 +22,12 @@ const towerIcon = L.divIcon({
   iconSize: [18, 18]
 });
 
+const inactiveTowerIcon = L.divIcon({
+  className: "",
+  html: '<div style="width:18px;height:18px;border-radius:4px;background:#ef4444;border:2px solid white;box-shadow:0 0 18px rgba(239,68,68,.75)"></div>',
+  iconSize: [18, 18]
+});
+
 const vehicleIcon = L.divIcon({
   className: "vehicle-marker",
   iconSize: [18, 18]
@@ -31,7 +39,7 @@ const searchIcon = L.divIcon({
   iconSize: [22, 22]
 });
 
-export default function MapView({ bts = [], vehicles = [], height = "620px" }) {
+export default function MapView({ bts = [], vehicles = [], height = "620px", showHeatmap = false }) {
   const [selectedResult, setSelectedResult] = useState(null);
   const routeSelected = selectedResult?.type === "route";
 
@@ -43,6 +51,7 @@ export default function MapView({ bts = [], vehicles = [], height = "620px" }) {
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
+        {showHeatmap && <SignalHeatmapLayer />}
         <Polyline
           positions={route}
           pathOptions={{
@@ -52,9 +61,15 @@ export default function MapView({ bts = [], vehicles = [], height = "620px" }) {
           }}
         />
         {bts.map((station) => (
-          <Marker key={station.id} position={[station.latitude, station.longitude]} icon={towerIcon}>
+          <Marker
+            key={station.id}
+            position={[station.latitude, station.longitude]}
+            icon={station.status === "active" ? towerIcon : inactiveTowerIcon}
+          >
             <Popup>
               <strong>{station.name}</strong>
+              <br />
+              Holati: {station.status}
               <br />
               Radius: {station.radius} km
               <br />
@@ -64,10 +79,10 @@ export default function MapView({ bts = [], vehicles = [], height = "620px" }) {
               center={[station.latitude, station.longitude]}
               radius={station.radius * 1000}
               pathOptions={{
-                color: station.status === "active" ? "#18c6a7" : "#ef4444",
-                fillColor: station.status === "active" ? "#18c6a7" : "#ef4444",
-                fillOpacity: 0.08,
-                weight: 1.5
+                color: station.status === "active" ? "#f43f5e" : "#ef4444",
+                fillColor: station.status === "active" ? "#f43f5e" : "#ef4444",
+                fillOpacity: 0.15,
+                weight: 2
               }}
             />
           </Marker>
@@ -94,6 +109,98 @@ export default function MapView({ bts = [], vehicles = [], height = "620px" }) {
         )}
       </MapContainer>
     </div>
+  );
+}
+
+function SignalHeatmapLayer() {
+  const map = useMap();
+  const [samples, setSamples] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const points = useMemo(
+    () => samples.map((sample) => [sample.latitude, sample.longitude, sample.intensity]),
+    [samples]
+  );
+
+  const loadHeatmap = async () => {
+    try {
+      setError("");
+      const { data } = await api.get("/coverage/heatmap");
+      setSamples(data.samples || []);
+    } catch (err) {
+      setError("Heatmap ma'lumotlarini yuklab bo'lmadi");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadHeatmap();
+    const timer = setInterval(loadHeatmap, 10000);
+    const socket = getSocket();
+
+    socket.on("coverage:heatmap", (payload) => {
+      setSamples(payload.samples || []);
+      setLoading(false);
+      setError("");
+    });
+
+    return () => {
+      clearInterval(timer);
+      socket.off("coverage:heatmap");
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!points.length) return undefined;
+
+    const layer = L.heatLayer(points, {
+      radius: 34,
+      blur: 26,
+      maxZoom: 11,
+      minOpacity: 0.36,
+      gradient: {
+        0.2: "#ef4444",
+        0.45: "#f97316",
+        0.68: "#facc15",
+        1.0: "#22c55e"
+      }
+    });
+    layer.addTo(map);
+
+    return () => {
+      map.removeLayer(layer);
+    };
+  }, [map, points]);
+
+  return (
+    <div className="leaflet-bottom leaflet-left z-[1000] m-3">
+      <div className="leaflet-control rounded-lg border border-white/10 bg-surface/95 p-3 text-xs text-slate-200 shadow-glow backdrop-blur">
+        {loading && <p>Heatmap yuklanmoqda...</p>}
+        {error && <p className="text-red-200">{error}</p>}
+        {!loading && !error && (
+          <div className="space-y-2">
+            <p className="font-medium">Signal heatmap</p>
+            <div className="grid grid-cols-4 gap-2">
+              <Legend color="#22c55e" label="excellent" />
+              <Legend color="#facc15" label="medium" />
+              <Legend color="#f97316" label="weak" />
+              <Legend color="#ef4444" label="dead" />
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Legend({ color, label }) {
+  return (
+    <span className="flex items-center gap-1">
+      <span className="h-2.5 w-2.5 rounded-full" style={{ background: color }} />
+      {label}
+    </span>
   );
 }
 

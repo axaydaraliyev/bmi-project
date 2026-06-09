@@ -2,6 +2,7 @@ import { Pause, Play, Route } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import api from "../api/client";
+import { getSocket } from "../api/socket";
 import MapView from "../components/MapView.jsx";
 
 const route = [
@@ -37,6 +38,10 @@ export default function LiveMonitoring() {
   const [routeIndex, setRouteIndex] = useState(0);
   const [lastSignal, setLastSignal] = useState(null);
   const [lastHandover, setLastHandover] = useState(null);
+  const [socketConnected, setSocketConnected] = useState(false);
+  const [toast, setToast] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
   const simulatedVehicle = useMemo(() => {
     const [latitude, longitude] = route[routeIndex % route.length];
@@ -44,9 +49,16 @@ export default function LiveMonitoring() {
   }, [routeIndex]);
 
   const load = async () => {
-    const [btsRes, vehiclesRes] = await Promise.all([api.get("/bts"), api.get("/vehicles")]);
-    setBts(btsRes.data);
-    setVehicles(vehiclesRes.data.length ? vehiclesRes.data : [simulatedVehicle]);
+    try {
+      setError("");
+      const [btsRes, vehiclesRes] = await Promise.all([api.get("/bts"), api.get("/vehicles")]);
+      setBts(btsRes.data);
+      setVehicles(vehiclesRes.data.length ? vehiclesRes.data : [simulatedVehicle]);
+    } catch (err) {
+      setError("Jonli monitoring ma'lumotlarini yuklab bo'lmadi");
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -54,21 +66,64 @@ export default function LiveMonitoring() {
   }, []);
 
   useEffect(() => {
+    const socket = getSocket();
+
+    const upsertVehicle = (vehicle) => {
+      setVehicles((current) => {
+        const others = current.filter((item) => item.id !== vehicle.id);
+        return [...others, vehicle];
+      });
+    };
+
+    socket.on("connect", () => setSocketConnected(true));
+    socket.on("disconnect", () => setSocketConnected(false));
+    socket.on("vehicle:updated", (payload) => {
+      upsertVehicle(payload.vehicle);
+      setLastSignal(payload.signal);
+      setLastHandover(payload.handover);
+    });
+    socket.on("bts:status_changed", (station) => {
+      setBts((current) => current.map((item) => (item.id === station.id ? station : item)));
+    });
+    socket.on("handover:created", (payload) => {
+      const from = payload.old_bts_name || "Detached";
+      const to = payload.new_bts_name || `BTS-${payload.new_bts}`;
+      setToast(`Vehicle handed over from ${from} to ${to}`);
+    });
+
+    return () => {
+      socket.off("connect");
+      socket.off("disconnect");
+      socket.off("vehicle:updated");
+      socket.off("bts:status_changed");
+      socket.off("handover:created");
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return undefined;
+    const timer = setTimeout(() => setToast(null), 4500);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  useEffect(() => {
     if (!running) return undefined;
-    const timer = setInterval(async () => {
+    const socket = getSocket();
+    const timer = setInterval(() => {
       const next = (routeIndex + 1) % route.length;
       const [latitude, longitude] = route[next];
       setRouteIndex(next);
-      const { data } = await api.post("/vehicles/location", {
+      socket.emit("vehicle:update", {
         id: 1,
         name: "M39 test transporti",
         latitude,
         longitude,
         speed: 82
+      }, (response) => {
+        if (!response?.ok) {
+          setError(response?.error || "WebSocket orqali koordinata yuborib bo'lmadi");
+        }
       });
-      setLastSignal(data.signal);
-      setLastHandover(data.handover);
-      await load();
     }, 3500);
     return () => clearInterval(timer);
   }, [running, routeIndex]);
@@ -91,8 +146,16 @@ export default function LiveMonitoring() {
         </button>
       </div>
 
+      {loading && <p className="rounded-lg border border-white/10 bg-panel px-4 py-3 text-sm text-slate-300">Monitoring yuklanmoqda...</p>}
+      {error && <p className="rounded-lg border border-danger/40 bg-danger/15 px-4 py-3 text-sm text-red-100">{error}</p>}
+      {toast && (
+        <div className="fixed right-5 top-5 z-[2000] rounded-lg border border-accent/40 bg-surface px-4 py-3 text-sm text-emerald-100 shadow-glow">
+          {toast}
+        </div>
+      )}
+
       <div className="grid gap-5 xl:grid-cols-[1.4fr_.8fr]">
-        <MapView bts={bts} vehicles={vehicles.length ? vehicles : [simulatedVehicle]} height="650px" />
+        <MapView bts={bts} vehicles={vehicles.length ? vehicles : [simulatedVehicle]} height="650px" showHeatmap />
         <div className="space-y-4">
           <div className="rounded-lg border border-white/10 bg-panel p-5">
             <div className="mb-4 flex items-center gap-2">
@@ -100,6 +163,12 @@ export default function LiveMonitoring() {
               <h3 className="font-semibold">Simulyatsiya holati</h3>
             </div>
             <dl className="space-y-3 text-sm">
+              <div className="flex justify-between gap-3">
+                <dt className="text-slate-400">WebSocket</dt>
+                <dd className={socketConnected ? "text-accent" : "text-red-300"}>
+                  {socketConnected ? "ulangan" : "uzilgan"}
+                </dd>
+              </div>
               <div className="flex justify-between gap-3">
                 <dt className="text-slate-400">Yo'nalish nuqtasi</dt>
                 <dd>{routeIndex + 1} / {route.length}</dd>

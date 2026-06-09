@@ -149,5 +149,7 @@ def search_m39(query):
             }
         )
 
-    results.extend(search_real_map(query))
+    if not results:
+        results.extend(search_real_map(query))
+
     return unique_results(results)

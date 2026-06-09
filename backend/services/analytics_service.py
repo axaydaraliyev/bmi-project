@@ -3,19 +3,36 @@ from sqlalchemy import func
 from models import BTS, HandoverLog, SignalLog, Vehicle
 from services.signal_service import calculate_best_signal
 
-M39_ROUTE_SAMPLE = [
+M39_ROUTE_WAYPOINTS = [
     (41.2995, 69.2401),
-    (40.9983, 68.7890),
-    (40.7971, 68.6617),
-    (40.4897, 68.7842),
+    (41.1650, 69.0500),
+    (40.9400, 68.8500),
+    (40.7500, 68.6600),
+    (40.4850, 68.5500),
+    (40.3500, 68.1800),
     (40.1250, 67.8800),
-    (39.9300, 67.1800),
+    (39.8500, 67.4500),
     (39.6542, 66.9597),
 ]
 
 
+def get_interpolated_route(steps_per_segment=10):
+    route = []
+    for i in range(len(M39_ROUTE_WAYPOINTS) - 1):
+        p1 = M39_ROUTE_WAYPOINTS[i]
+        p2 = M39_ROUTE_WAYPOINTS[i + 1]
+        for j in range(steps_per_segment):
+            f = j / steps_per_segment
+            lat = p1[0] + (p2[0] - p1[0]) * f
+            lon = p1[1] + (p2[1] - p1[1]) * f
+            route.append((lat, lon))
+    route.append(M39_ROUTE_WAYPOINTS[-1])
+    return route
+
+
 def dashboard_summary():
     active_bts = BTS.query.filter_by(status="active").count()
+    inactive_bts = BTS.query.filter_by(status="inactive").count()
     vehicle_count = Vehicle.query.count()
     handover_count = HandoverLog.query.count()
     avg_signal = (
@@ -24,6 +41,8 @@ def dashboard_summary():
 
     return {
         "active_bts": active_bts,
+        "inactive_bts": inactive_bts,
+        "bts_failure_detected": inactive_bts > 0,
         "vehicle_count": vehicle_count,
         "handover_count": handover_count,
         "average_signal": round(float(avg_signal), 2),
@@ -36,8 +55,10 @@ def coverage_report():
     weak = 0
     dead = 0
     samples = []
+    
+    route_points = get_interpolated_route(steps_per_segment=25)
 
-    for latitude, longitude in M39_ROUTE_SAMPLE:
+    for latitude, longitude in route_points:
         result = calculate_best_signal(latitude, longitude)
         quality = result["quality"]
         if quality == "good":
@@ -47,6 +68,8 @@ def coverage_report():
         else:
             dead += 1
 
+        # Biz faqat tahlil grafigi uchun bir nechta nuqtani yuboramiz (barcha 100 tasini emas)
+        # Lekin foizlar barcha nuqtalar asosida hisoblanadi
         samples.append(
             {
                 "latitude": latitude,
@@ -57,12 +80,12 @@ def coverage_report():
             }
         )
 
-    total = len(M39_ROUTE_SAMPLE)
+    total = len(route_points)
     return {
         "coverage_percentage": round((covered / total) * 100, 2) if total else 0,
         "weak_zone_percentage": round((weak / total) * 100, 2) if total else 0,
         "dead_zone_percentage": round((dead / total) * 100, 2) if total else 0,
-        "samples": samples,
+        "samples": samples[::4], # Har 4-nuqtani grafik uchun olamiz
     }
 
 
@@ -101,4 +124,3 @@ def bts_load_report():
         }
         for bts_id, load in rows
     ]
-

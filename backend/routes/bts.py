@@ -1,8 +1,10 @@
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import jwt_required
 
-from extensions import db
+from extensions import db, socketio
 from models import BTS
+from services.bts_service import set_bts_status
+from services.coverage_service import build_heatmap
 
 bts_bp = Blueprint("bts", __name__)
 
@@ -27,6 +29,8 @@ def validate_payload(data, partial=False):
                 float(data[field])
             except (TypeError, ValueError):
                 return f"{field} must be numeric"
+    if "status" in data and data["status"] not in {"active", "inactive"}:
+        return "status must be active or inactive"
     return None
 
 
@@ -83,3 +87,15 @@ def delete_bts(bts_id):
     db.session.commit()
     return jsonify({"deleted": True, "id": bts_id})
 
+
+@bts_bp.put("/<int:bts_id>/status")
+@jwt_required()
+def update_bts_status(bts_id):
+    data = request.get_json() or {}
+    station, error = set_bts_status(bts_id, data.get("status"))
+    if error:
+        status_code = 404 if error["error"] == "BTS not found" else 400
+        return jsonify(error), status_code
+    socketio.emit("bts:status_changed", station)
+    socketio.emit("coverage:heatmap", build_heatmap())
+    return jsonify(station)

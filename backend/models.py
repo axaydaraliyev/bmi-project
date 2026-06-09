@@ -42,6 +42,12 @@ class BTS(db.Model, SerializerMixin):
     frequency = db.Column(db.Float, nullable=False)
     transmission_power = db.Column(db.Float, nullable=False)
     status = db.Column(db.String(30), nullable=False, default="active")
+    
+    # New telecom fields
+    network_type = db.Column(db.String(20), nullable=False, default="4G")
+    band = db.Column(db.String(20), nullable=False, default="Band 3")
+    load_percent = db.Column(db.Float, nullable=False, default=0.0)
+    connected_users = db.Column(db.Integer, nullable=False, default=0)
 
 
 class Vehicle(db.Model, SerializerMixin):
@@ -63,7 +69,12 @@ class SignalLog(db.Model, SerializerMixin):
     id = db.Column(db.Integer, primary_key=True)
     vehicle_id = db.Column(db.Integer, db.ForeignKey("vehicles.id"), nullable=False)
     bts_id = db.Column(db.Integer, db.ForeignKey("bts.id"), nullable=True)
-    signal_strength = db.Column(db.Float, nullable=False)
+    signal_strength = db.Column(db.Float, nullable=False) # RSSI
+    rsrp = db.Column(db.Float, nullable=True)
+    sinr = db.Column(db.Float, nullable=True)
+    ping = db.Column(db.Float, nullable=True)
+    download_speed = db.Column(db.Float, nullable=True)
+    upload_speed = db.Column(db.Float, nullable=True)
     timestamp = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
     vehicle = db.relationship("Vehicle")

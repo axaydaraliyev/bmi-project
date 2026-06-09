@@ -11,10 +11,10 @@ class Config:
     JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "dev-jwt-secret")
     JWT_ACCESS_TOKEN_EXPIRES = timedelta(hours=8)
     SQLALCHEMY_DATABASE_URI = os.getenv(
-        "DATABASE_URL", "postgresql+psycopg://postgres:postgres@localhost:5432/m39_monitoring"
+        "DATABASE_URL", "sqlite:///m39_monitoring.db"
     )
     SQLALCHEMY_TRACK_MODIFICATIONS = False
-    CORS_ORIGINS = os.getenv("CORS_ORIGINS", "http://localhost:5173").split(",")
+    CORS_ORIGINS = os.getenv("CORS_ORIGINS", "*").split(",")
     SIGNAL_ENVIRONMENT_COEFFICIENT = float(
         os.getenv("SIGNAL_ENVIRONMENT_COEFFICIENT", "3.2")
     )

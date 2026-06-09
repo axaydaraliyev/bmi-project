@@ -3,8 +3,8 @@ from datetime import datetime, timedelta
 from flask import current_app
 
 from extensions import db
-from models import HandoverLog
-from services.signal_service import calculate_rssi, get_signal_candidates
+from models import BTS, HandoverLog
+from services.signal_service import get_signal_candidates
 
 
 def should_handover(vehicle):
@@ -87,5 +87,8 @@ def perform_handover(vehicle):
     db.session.commit()
 
     decision["handover_log"] = log.to_dict()
+    old_station = BTS.query.get(decision.get("old_bts")) if decision.get("old_bts") else None
+    new_station = BTS.query.get(decision["new_bts"])
+    decision["old_bts_name"] = old_station.name if old_station else None
+    decision["new_bts_name"] = new_station.name if new_station else None
     return decision
-

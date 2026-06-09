@@ -34,10 +34,10 @@ function renderPage(activePage) {
 }
 
 export default function App() {
-  const auth = useAuth();
   const [activePage, setActivePage] = useState("dashboard");
+  const { isAuthenticated } = useAuth();
 
-  if (!auth.isAuthenticated) {
+  if (!isAuthenticated) {
     return <LoginPage />;
   }
 

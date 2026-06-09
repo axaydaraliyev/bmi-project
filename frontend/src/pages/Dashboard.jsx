@@ -1,7 +1,8 @@
-import { Activity, RefreshCcw } from "lucide-react";
+import { Activity, AlertTriangle, RefreshCcw } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import api from "../api/client";
+import { getSocket } from "../api/socket";
 import MapView from "../components/MapView.jsx";
 import { SignalLineChart } from "../components/SignalChart.jsx";
 import StatsCards from "../components/StatsCards.jsx";
@@ -12,26 +13,43 @@ export default function Dashboard() {
   const [vehicles, setVehicles] = useState([]);
   const [coverage, setCoverage] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
 
   const load = async () => {
     setLoading(true);
-    const [summaryRes, btsRes, vehiclesRes, coverageRes] = await Promise.all([
-      api.get("/analytics/summary"),
-      api.get("/bts"),
-      api.get("/vehicles"),
-      api.get("/analytics/coverage")
-    ]);
-    setSummary(summaryRes.data);
-    setBts(btsRes.data);
-    setVehicles(vehiclesRes.data);
-    setCoverage(coverageRes.data);
-    setLoading(false);
+    setError("");
+    try {
+      const [summaryRes, btsRes, vehiclesRes, coverageRes] = await Promise.all([
+        api.get("/analytics/summary"),
+        api.get("/bts"),
+        api.get("/vehicles"),
+        api.get("/analytics/coverage")
+      ]);
+      setSummary(summaryRes.data);
+      setBts(btsRes.data);
+      setVehicles(vehiclesRes.data);
+      setCoverage(coverageRes.data);
+    } catch (err) {
+      setError("Dashboard ma'lumotlarini yuklab bo'lmadi");
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
     load();
     const timer = setInterval(load, 8000);
-    return () => clearInterval(timer);
+    const socket = getSocket();
+
+    socket.on("bts:status_changed", (station) => {
+      setBts((current) => current.map((item) => (item.id === station.id ? station : item)));
+      load();
+    });
+
+    return () => {
+      clearInterval(timer);
+      socket.off("bts:status_changed");
+    };
   }, []);
 
   return (
@@ -47,10 +65,18 @@ export default function Dashboard() {
         </button>
       </div>
 
+      {error && <p className="rounded-lg border border-danger/40 bg-danger/15 px-4 py-3 text-sm text-red-100">{error}</p>}
+      {summary?.bts_failure_detected && (
+        <div className="flex items-center gap-3 rounded-lg border border-danger/40 bg-danger/15 px-4 py-3 text-red-100">
+          <AlertTriangle size={18} />
+          <span className="font-medium">Diqqat: Ayrim BTS stansiyalari o'chirilgan! Bu tarmoq qamroviga salbiy ta'sir qilishi mumkin.</span>
+        </div>
+      )}
+
       <StatsCards summary={summary} />
 
       <div className="grid gap-5 xl:grid-cols-[1.45fr_.9fr]">
-        <MapView bts={bts} vehicles={vehicles} height="560px" />
+        <MapView bts={bts} vehicles={vehicles} height="560px" showHeatmap />
         <div className="rounded-lg border border-white/10 bg-panel p-4">
           <div className="mb-4 flex items-center gap-2">
             <Activity size={18} className="text-accent" />

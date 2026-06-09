@@ -1,9 +1,14 @@
+import os
+from functools import wraps
+import flask_jwt_extended
+
 from flask import Flask, jsonify
 
 from config import Config
-from extensions import cors, db, jwt
+from extensions import cors, db, jwt, socketio
 from models import BTS, User, Vehicle
 from routes import register_routes
+from socket_events import register_socket_handlers
 
 
 def create_app(config_class=Config):
@@ -13,8 +18,10 @@ def create_app(config_class=Config):
     db.init_app(app)
     jwt.init_app(app)
     cors.init_app(app, origins=app.config["CORS_ORIGINS"])
+    socketio.init_app(app, cors_allowed_origins=app.config["CORS_ORIGINS"])
 
     register_routes(app)
+    register_socket_handlers()
 
     @app.get("/")
     def root():
@@ -37,6 +44,7 @@ def create_app(config_class=Config):
                     "bts": ["/api/bts"],
                     "vehicles": ["/api/vehicles", "/api/vehicles/location"],
                     "signal": ["/api/signal/calculate"],
+                    "coverage": ["/api/coverage/heatmap"],
                     "handover": ["/api/handover/check"],
                     "search": ["/api/search?q=m39"],
                     "analytics": [
@@ -72,25 +80,38 @@ def seed_demo_data():
         user.set_password("admin123")
         db.session.add(user)
 
+    # Clear existing BTS to ensure we have exactly 9 as requested
+    BTS.query.delete()
+
+    # 9 BTS stations following the curved M39 route
+    # Fine-tuned for Sirdarya and Bulungur areas to ensure seamless connection
     demo_bts = [
-        ("Tashkent M39-01", 41.2995, 69.2401, 18, 1800, 46),
-        ("Sirdarya M39-02", 40.7971, 68.6617, 22, 2100, 47),
-        ("Jizzakh M39-03", 40.1250, 67.8800, 20, 1800, 45),
-        ("Samarkand M39-04", 39.6542, 66.9597, 24, 2600, 48),
+        ("Tashkent City M39-01", 41.2995, 69.2401, 22, 1800, 46, "5G", "n78", 45.5, 128),
+        ("Zangiota M39-02", 41.1650, 69.0500, 18, 2100, 47, "4G", "Band 1", 62.0, 84),
+        ("Chinoz Crossing M39-03", 40.9400, 68.8500, 24, 1800, 45, "4G", "Band 3", 38.2, 56),
+        ("Sirdarya Region M39-04", 40.7500, 68.6600, 20, 2600, 48, "5G", "n78", 51.0, 110),
+        ("Guliston Junction M39-05", 40.4850, 68.5500, 28, 1800, 46, "4G", "Band 3", 30.5, 45),
+        ("Oqoltin M39-06", 40.3500, 68.1800, 22, 2100, 47, "4G", "Band 1", 42.0, 72),
+        ("Jizzakh Gateway M39-07", 40.1250, 67.8800, 26, 1800, 45, "4G", "Band 3", 35.2, 60),
+        ("Bulungur Hub M39-08", 39.8500, 67.4500, 24, 2600, 48, "5G", "n78", 55.0, 120),
+        ("Samarkand Terminal M39-09", 39.6542, 66.9597, 28, 1800, 46, "5G", "n78", 48.0, 95),
     ]
-    for name, lat, lon, radius, frequency, power in demo_bts:
-        if not BTS.query.filter_by(name=name).first():
-            db.session.add(
-                BTS(
-                    name=name,
-                    latitude=lat,
-                    longitude=lon,
-                    radius=radius,
-                    frequency=frequency,
-                    transmission_power=power,
-                    status="active",
-                )
+    for name, lat, lon, radius, freq, power, net_type, band, load, users in demo_bts:
+        db.session.add(
+            BTS(
+                name=name,
+                latitude=lat,
+                longitude=lon,
+                radius=radius,
+                frequency=freq,
+                transmission_power=power,
+                status="active",
+                network_type=net_type,
+                band=band,
+                load_percent=load,
+                connected_users=users
             )
+        )
 
     if not Vehicle.query.filter_by(id=1).first():
         db.session.add(
@@ -104,4 +125,5 @@ app = create_app()
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5000, debug=True)
+    debug = os.getenv("FLASK_ENV") == "development"
+    socketio.run(app, host="0.0.0.0", port=5001, debug=debug, allow_unsafe_werkzeug=debug)
